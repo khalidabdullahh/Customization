@@ -91,6 +91,7 @@ fun ClockBlock(
             Text(
                 timeFmt.format(now),
                 style = TextStyle(
+                    fontFamily = Inter,
                     brush = Brush.verticalGradient(listOf(color, color.copy(alpha = 0.55f))),
                     fontSize = sizeSp.sp,
                     fontWeight = if (bold) FontWeight.Bold else FontWeight.Light,
@@ -208,6 +209,38 @@ fun LockScreen(prefs: LauncherPrefs, onUnlock: () -> Unit) {
                 } catch (_: Exception) {}
             }
             RoundButton("\uD83D\uDCF7", false) { openSecureCamera(ctx) }
+        }
+
+        val notifs = Notifs.items.value.take(3)
+        if (notifs.isNotEmpty()) {
+            Column(
+                Modifier
+                    .align(Alignment.BottomCenter)
+                    .navigationBarsPadding()
+                    .padding(start = 16.dp, end = 16.dp, bottom = 140.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                notifs.forEach { n ->
+                    Column(
+                        Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(22.dp))
+                            .background(Color(0x66202020))
+                            .padding(horizontal = 16.dp, vertical = 10.dp)
+                    ) {
+                        Text(n.app, color = Color.White.copy(alpha = 0.65f), fontSize = 11.sp)
+                        if (n.title.isNotBlank()) {
+                            Text(
+                                n.title, color = Color.White, fontSize = 14.sp,
+                                fontWeight = FontWeight.SemiBold, maxLines = 1
+                            )
+                        }
+                        if (n.text.isNotBlank()) {
+                            Text(n.text, color = Color.White.copy(alpha = 0.9f), fontSize = 13.sp, maxLines = 2)
+                        }
+                    }
+                }
+            }
         }
 
         Box(

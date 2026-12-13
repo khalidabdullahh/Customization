@@ -33,7 +33,7 @@ class LockActivity : ComponentActivity() {
             this, userPresent, IntentFilter(Intent.ACTION_USER_PRESENT),
             ContextCompat.RECEIVER_NOT_EXPORTED
         )
-        setContent { LockScreen(prefs) { unlock() } }
+        setContent { AppTheme { LockScreen(prefs) { unlock() } } }
     }
 
     private fun unlock() {
@@ -67,7 +67,7 @@ class AodActivity : ComponentActivity() {
         WindowCompat.setDecorFitsSystemWindows(window, false)
         val prefs = LauncherPrefs(this)
         setContent {
-            AodScreen(
+            AppTheme { AodScreen(
                 prefs,
                 onTap = {
                     LockService.ourWake = false
@@ -81,7 +81,7 @@ class AodActivity : ComponentActivity() {
                     // let the system screen timeout turn the display off
                     window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
                 }
-            )
+            ) }
         }
     }
 

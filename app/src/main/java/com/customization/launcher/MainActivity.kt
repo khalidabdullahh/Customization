@@ -2,6 +2,7 @@ package com.customization.launcher
 
 import android.Manifest
 import android.app.Activity
+import android.app.ActivityOptions
 import android.app.role.RoleManager
 import android.appwidget.AppWidgetHost
 import android.appwidget.AppWidgetManager
@@ -95,12 +96,24 @@ class DragController {
     var moved = 0f
 }
 
-fun launchApp(ctx: Context, app: AppItem) {
+fun launchApp(ctx: Context, app: AppItem, from: Rect? = null) {
     val i = Intent(Intent.ACTION_MAIN)
         .addCategory(Intent.CATEGORY_LAUNCHER)
         .setClassName(app.pkg, app.activity)
         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
-    try { ctx.startActivity(i) } catch (_: Exception) {}
+    val opts = try {
+        val act = ctx as? Activity
+        if (from != null && act != null) {
+            ActivityOptions.makeScaleUpAnimation(
+                act.window.decorView,
+                from.left.toInt(), from.top.toInt(),
+                from.width.toInt().coerceAtLeast(1), from.height.toInt().coerceAtLeast(1)
+            ).toBundle()
+        } else null
+    } catch (e: Exception) {
+        null
+    }
+    try { ctx.startActivity(i, opts) } catch (_: Exception) {}
 }
 
 class MainActivity : ComponentActivity() {
@@ -125,7 +138,7 @@ class MainActivity : ComponentActivity() {
         widgetHost = AppWidgetHost(applicationContext, HOST_ID)
         widgetMgr = AppWidgetManager.getInstance(this)
         GlassBackdrop.load(this, prefs)
-        setContent { LauncherScreen(prefs) }
+        setContent { AppTheme { LauncherScreen(prefs) } }
         if (!askToBeDefaultHome()) askStorage()
         if (prefs.lockEnabled || prefs.aodEnabled) LockService.sync(this, prefs)
     }
@@ -220,7 +233,7 @@ class MainActivity : ComponentActivity() {
 
 @Composable
 fun DarkTheme(content: @Composable () -> Unit) {
-    MaterialTheme(colorScheme = darkColorScheme(), content = content)
+    MaterialTheme(colorScheme = darkColorScheme(), typography = InterTypography, content = content)
 }
 
 @Composable
@@ -651,22 +664,49 @@ fun AppIcon(
 ) {
     val ctx = LocalContext.current
     val id = (if (mode == IconMode.DOCK) "d:" else "a:") + app.key
+    var iconRect by remember { mutableStateOf<Rect?>(null) }
+    val badge = Notifs.counts.value[app.pkg] ?: 0
     val cellMod = if (drag != null) {
-        modifier.dragCell(id, drag, { launchApp(ctx, app); onLaunched() }, { actions.showMenu(app, mode) }, onDrop)
+        modifier.dragCell(id, drag, { launchApp(ctx, app, iconRect); onLaunched() }, { actions.showMenu(app, mode) }, onDrop)
     } else {
         modifier.combinedClickable(
-            onClick = { launchApp(ctx, app); onLaunched() },
+            onClick = { launchApp(ctx, app, iconRect); onLaunched() },
             onLongClick = { actions.showMenu(app, mode) }
         )
     }
     Column(cellMod, horizontalAlignment = Alignment.CenterHorizontally) {
-        Image(
-            bitmap = app.icon,
-            contentDescription = app.label,
-            modifier = Modifier
+        Box(
+            Modifier
                 .size(prefs.iconSize.dp)
-                .clip(iconShape(prefs))
-        )
+                .onGloballyPositioned { iconRect = it.boundsInRoot() }
+        ) {
+            Image(
+                bitmap = app.icon,
+                contentDescription = app.label,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .clip(iconShape(prefs))
+            )
+            if (badge > 0) {
+                Box(
+                    Modifier
+                        .align(Alignment.TopEnd)
+                        .offset(x = 6.dp, y = (-6).dp)
+                        .defaultMinSize(minWidth = 20.dp, minHeight = 20.dp)
+                        .clip(CircleShape)
+                        .background(Color(0xFFFF3B30))
+                        .padding(horizontal = 5.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        if (badge > 99) "99+" else badge.toString(),
+                        color = Color.White,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+            }
+        }
         if (prefs.labels && mode != IconMode.DOCK) {
             Text(
                 app.label,
@@ -1149,6 +1189,15 @@ fun SettingsDialog(prefs: LauncherPrefs, onDismiss: () -> Unit) {
                         )
                     }
                 }
+                OutlinedButton(
+                    onClick = {
+                        ctx.startActivity(
+                            Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)
+                                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        )
+                    },
+                    modifier = Modifier.padding(top = 8.dp)
+                ) { Text("Notification access (lock screen + badges)") }
                 Row(Modifier.padding(top = 8.dp)) {
                     OutlinedButton(onClick = {
                         ctx.startActivity(
