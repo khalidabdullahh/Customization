@@ -538,7 +538,7 @@ fun LauncherScreen(prefs: LauncherPrefs) {
                     modifier = Modifier
                         .offset { IntOffset((drag.pos.x - sizePx / 2).toInt(), (drag.pos.y - sizePx / 2).toInt()) }
                         .size((prefs.iconSize * 1.1f).dp)
-                        .clip(RoundedCornerShape(percent = prefs.radius))
+                        .clip(iconShape(prefs))
                         .alpha(0.92f)
                 )
             }
@@ -665,7 +665,7 @@ fun AppIcon(
             contentDescription = app.label,
             modifier = Modifier
                 .size(prefs.iconSize.dp)
-                .clip(RoundedCornerShape(percent = prefs.radius))
+                .clip(iconShape(prefs))
         )
         if (prefs.labels && mode != IconMode.DOCK) {
             Text(
@@ -701,7 +701,7 @@ fun FolderIcon(
         Box(
             Modifier
                 .size(prefs.iconSize.dp)
-                .glass(RoundedCornerShape(percent = prefs.radius), prefs.glass, 0.22f)
+                .glass(iconShape(prefs), prefs.glass, 0.22f)
                 .padding(4.dp)
         ) {
             Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.SpaceEvenly) {
@@ -842,7 +842,7 @@ fun AppLibrary(apps: List<AppItem>, prefs: LauncherPrefs, actions: HomeActions) 
                                                 contentDescription = a.label,
                                                 modifier = Modifier
                                                     .size(52.dp)
-                                                    .clip(RoundedCornerShape(percent = prefs.radius))
+                                                    .clip(iconShape(prefs))
                                                     .clickable { launchApp(ctx, a) }
                                             )
                                         }
@@ -1048,10 +1048,11 @@ fun SettingsDialog(prefs: LauncherPrefs, onDismiss: () -> Unit) {
                 SliderRow("Icon size", prefs.iconSize, 40, 80) { prefs.iconSize = it }
                 SliderRow("Columns", prefs.cols, 3, 6, steps = 2) { prefs.cols = it }
                 SliderRow("Icon roundness %", prefs.radius, 0, 50) { prefs.radius = it }
+                SwitchRow("iOS squircle icons", prefs.squircle) { prefs.squircle = it }
                 SwitchRow("Show labels", prefs.labels) { prefs.labels = it }
 
                 SectionTitle("Wallpaper & glass")
-                SwitchRow("Glass blur effect", prefs.glass) { prefs.glass = it }
+                SwitchRow("Blur effect (optional)", prefs.glass) { prefs.glass = it }
                 SliderRow(
                     "Blur strength", prefs.glassBlur, 2, 16,
                     onFinished = { GlassBackdrop.load(ctx, prefs) }
@@ -1127,7 +1128,7 @@ fun SettingsDialog(prefs: LauncherPrefs, onDismiss: () -> Unit) {
                     LockService.sync(ctx, prefs)
                 }
                 SliderRow("AOD stays on (seconds)", prefs.aodSeconds, 5, 60) { prefs.aodSeconds = it }
-                SliderRow("Clock size", prefs.clockSize, 60, 130) { prefs.clockSize = it }
+                SliderRow("Clock size", prefs.clockSize, 60, 180) { prefs.clockSize = it }
                 SwitchRow("Bold clock", prefs.clockBold) { prefs.clockBold = it }
                 SwitchRow("24-hour clock", prefs.clock24h) { prefs.clock24h = it }
                 Text("Clock color", modifier = Modifier.padding(top = 8.dp))

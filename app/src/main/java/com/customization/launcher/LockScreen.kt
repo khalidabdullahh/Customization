@@ -43,6 +43,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
@@ -71,7 +72,8 @@ fun ClockBlock(
     sizeSp: Int,
     color: Color,
     bold: Boolean,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    gradient: Boolean = false
 ) {
     val now by rememberNow()
     val timeFmt = remember(prefs.clock24h) {
@@ -81,17 +83,29 @@ fun ClockBlock(
     Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
         Text(
             dateFmt.format(now),
-            color = color.copy(alpha = 0.85f),
+            color = color.copy(alpha = 0.9f),
             fontSize = 20.sp,
-            fontWeight = FontWeight.SemiBold
+            fontWeight = FontWeight.Medium
         )
-        Text(
-            timeFmt.format(now),
-            color = color,
-            fontSize = sizeSp.sp,
-            fontWeight = if (bold) FontWeight.Bold else FontWeight.Light,
-            letterSpacing = (-2).sp
-        )
+        if (gradient) {
+            Text(
+                timeFmt.format(now),
+                style = TextStyle(
+                    brush = Brush.verticalGradient(listOf(color, color.copy(alpha = 0.55f))),
+                    fontSize = sizeSp.sp,
+                    fontWeight = if (bold) FontWeight.Bold else FontWeight.Light,
+                    letterSpacing = (-3).sp
+                )
+            )
+        } else {
+            Text(
+                timeFmt.format(now),
+                color = color,
+                fontSize = sizeSp.sp,
+                fontWeight = if (bold) FontWeight.Bold else FontWeight.Light,
+                letterSpacing = (-2).sp
+            )
+        }
     }
 }
 
@@ -146,7 +160,7 @@ fun LockScreen(prefs: LauncherPrefs, onUnlock: () -> Unit) {
             .fillMaxSize()
             .background(
                 Brush.verticalGradient(
-                    listOf(Color(0x66000000), Color.Transparent, Color(0x99000000))
+                    listOf(Color(0x33000000), Color.Transparent, Color(0x55000000))
                 )
             )
             .graphicsLayer { alpha = (1f + drag / 900f).coerceIn(0.2f, 1f) }
@@ -165,10 +179,11 @@ fun LockScreen(prefs: LauncherPrefs, onUnlock: () -> Unit) {
             sizeSp = prefs.clockSize,
             color = Color(prefs.clockColor),
             bold = prefs.clockBold,
+            gradient = true,
             modifier = Modifier
                 .align(Alignment.TopCenter)
                 .statusBarsPadding()
-                .padding(top = 70.dp)
+                .padding(top = 60.dp)
                 .offset { IntOffset(0, (drag / 3f).toInt()) }
         )
 
@@ -177,7 +192,7 @@ fun LockScreen(prefs: LauncherPrefs, onUnlock: () -> Unit) {
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth()
                 .navigationBarsPadding()
-                .padding(start = 40.dp, end = 40.dp, bottom = 90.dp),
+                .padding(start = 44.dp, end = 44.dp, bottom = 60.dp),
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
             RoundButton("\uD83D\uDD26", torch) {
@@ -195,14 +210,14 @@ fun LockScreen(prefs: LauncherPrefs, onUnlock: () -> Unit) {
             RoundButton("\uD83D\uDCF7", false) { openSecureCamera(ctx) }
         }
 
-        Text(
-            "Swipe up to unlock",
-            color = Color.White.copy(alpha = 0.8f),
-            fontSize = 13.sp,
-            modifier = Modifier
+        Box(
+            Modifier
                 .align(Alignment.BottomCenter)
                 .navigationBarsPadding()
-                .padding(bottom = 28.dp)
+                .padding(bottom = 14.dp)
+                .size(width = 134.dp, height = 5.dp)
+                .clip(RoundedCornerShape(50))
+                .background(Color.White.copy(alpha = 0.85f))
         )
     }
 }

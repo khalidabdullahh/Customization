@@ -51,7 +51,8 @@ class LauncherPrefs(ctx: Context) {
     var iconPack by PrefStr(sp, "iconPack", "")
     var askedDefault by PrefBool(sp, "askedDefault", false)
     var askedStorage by PrefBool(sp, "askedStorage", false)
-    var glass by PrefBool(sp, "glass", true)
+    var glass by PrefBool(sp, "glass_v2", false)
+    var squircle by PrefBool(sp, "squircle", true)
     var glassBlur by PrefInt(sp, "glassBlur", 6)
 
     // Home item order (ids like "a:pkg/activity" or "f:folderId")
@@ -69,7 +70,7 @@ class LauncherPrefs(ctx: Context) {
     var lockEnabled by PrefBool(sp, "lockEnabled", false)
     var aodEnabled by PrefBool(sp, "aodEnabled", false)
     var aodSeconds by PrefInt(sp, "aodSeconds", 15)
-    var clockSize by PrefInt(sp, "clockSize", 96)
+    var clockSize by PrefInt(sp, "clockSize", 120)
     var clockBold by PrefBool(sp, "clockBold", true)
     var clock24h by PrefBool(sp, "clock24h", false)
     var clockColor by PrefInt(sp, "clockColor", -1)
