@@ -50,6 +50,20 @@ class LauncherPrefs(ctx: Context) {
     var labels by PrefBool(sp, "labels", true)
     var iconPack by PrefStr(sp, "iconPack", "")
     var askedDefault by PrefBool(sp, "askedDefault", false)
+    var askedStorage by PrefBool(sp, "askedStorage", false)
+    var glass by PrefBool(sp, "glass", true)
+    var glassBlur by PrefInt(sp, "glassBlur", 6)
+
+    // Home item order (ids like "a:pkg/activity" or "f:folderId")
+    private var orderRaw by PrefStr(sp, "order", "")
+    val order: List<String> get() = orderRaw.split(";").filter { it.isNotBlank() }
+    fun setOrder(list: List<String>) { orderRaw = list.joinToString(";") }
+
+    // Widgets page
+    private var widgetsRaw by PrefStr(sp, "widgets", "")
+    val widgetIds: List<Int> get() = widgetsRaw.split(";").mapNotNull { it.toIntOrNull() }
+    fun addWidget(id: Int) { widgetsRaw = (widgetIds + id).joinToString(";") }
+    fun removeWidget(id: Int) { widgetsRaw = (widgetIds - id).joinToString(";") }
 
     // Lock screen + AOD
     var lockEnabled by PrefBool(sp, "lockEnabled", false)
@@ -74,6 +88,16 @@ class LauncherPrefs(ctx: Context) {
         dockRaw = (dock - key).joinToString(";")
     }
 
+    fun moveInDock(from: String, to: String) {
+        val d = dock.toMutableList()
+        val i = d.indexOf(from)
+        val j = d.indexOf(to)
+        if (i < 0 || j < 0) return
+        d[i] = to
+        d[j] = from
+        dockRaw = d.joinToString(";")
+    }
+
     // Folders
     private var foldersRaw by PrefStr(sp, "folders", "[]")
     val folders: List<Folder> get() = parseFolders(foldersRaw)
@@ -82,9 +106,11 @@ class LauncherPrefs(ctx: Context) {
         foldersRaw = foldersToJson(list.filter { it.keys.isNotEmpty() })
     }
 
-    fun createFolder(name: String, key: String) {
+    fun createFolder(name: String, key: String): String {
         removeFromFolder(key)
-        saveFolders(folders + Folder(UUID.randomUUID().toString(), name, listOf(key)))
+        val id = UUID.randomUUID().toString()
+        saveFolders(folders + Folder(id, name, listOf(key)))
+        return id
     }
 
     fun addToFolder(id: String, key: String) {

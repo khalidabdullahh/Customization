@@ -6,7 +6,9 @@ import android.hardware.camera2.CameraCharacteristics
 import android.hardware.camera2.CameraManager
 import android.os.BatteryManager
 import android.provider.MediaStore
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
@@ -38,6 +40,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -98,7 +101,8 @@ fun RoundButton(label: String, active: Boolean, onClick: () -> Unit) {
         Modifier
             .size(54.dp)
             .clip(CircleShape)
-            .background(if (active) Color.White.copy(alpha = 0.85f) else Color.Black.copy(alpha = 0.4f))
+            .background(if (active) Color.White.copy(alpha = 0.85f) else Color.Black.copy(alpha = 0.35f))
+            .border(1.dp, Color.White.copy(alpha = 0.4f), CircleShape)
             .clickable { onClick() },
         contentAlignment = Alignment.Center
     ) {
@@ -128,6 +132,15 @@ fun LockScreen(prefs: LauncherPrefs, onUnlock: () -> Unit) {
     var drag by remember { mutableFloatStateOf(0f) }
     var torch by remember { mutableStateOf(false) }
 
+    val wall = GlassBackdrop.wallpaper.value
+    if (wall != null) {
+        Image(
+            bitmap = wall,
+            contentDescription = null,
+            contentScale = ContentScale.Crop,
+            modifier = Modifier.fillMaxSize()
+        )
+    }
     Box(
         Modifier
             .fillMaxSize()

@@ -25,6 +25,7 @@ class LockActivity : ComponentActivity() {
         setShowWhenLocked(true)
         WindowCompat.setDecorFitsSystemWindows(window, false)
         val prefs = LauncherPrefs(this)
+        if (GlassBackdrop.wallpaper.value == null) GlassBackdrop.load(this, prefs)
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {}
         })

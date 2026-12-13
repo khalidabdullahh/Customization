@@ -1,85 +1,77 @@
 package com.customization.launcher
 
+import android.Manifest
+import android.app.Activity
 import android.app.role.RoleManager
+import android.appwidget.AppWidgetHost
+import android.appwidget.AppWidgetManager
+import android.appwidget.AppWidgetProviderInfo
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
+import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.foundation.Image
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.*
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.aspectRatio
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.navigationBarsPadding
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Slider
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.material3.darkColorScheme
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.window.DialogWindowProvider
 import androidx.core.view.WindowCompat
+import kotlinx.coroutines.delay
 
 sealed interface HomeItem {
-    data class App(val app: AppItem) : HomeItem
-    data class Fold(val folder: Folder, val apps: List<AppItem>) : HomeItem
+    val id: String
+
+    data class App(val app: AppItem) : HomeItem {
+        override val id: String get() = "a:${app.key}"
+    }
+
+    data class Fold(val folder: Folder, val apps: List<AppItem>) : HomeItem {
+        override val id: String get() = "f:${folder.id}"
+    }
 }
 
 enum class IconMode { HOME, DOCK, FOLDER }
@@ -89,8 +81,18 @@ class HomeActions(
     val changeIcon: (AppItem) -> Unit,
     val resetIcon: (AppItem) -> Unit,
     val addToFolder: (AppItem) -> Unit,
-    val renameFolder: (Folder) -> Unit
+    val renameFolder: (Folder) -> Unit,
+    val showMenu: (AppItem, IconMode) -> Unit,
+    val showFolderMenu: (Folder) -> Unit
 )
+
+class DragController {
+    val bounds = HashMap<String, Rect>()
+    var dockRect: Rect? = null
+    var dragId by mutableStateOf<String?>(null)
+    var pos by mutableStateOf(Offset.Zero)
+    var moved = 0f
+}
 
 fun launchApp(ctx: Context, app: AppItem) {
     val i = Intent(Intent.ACTION_MAIN)
@@ -101,18 +103,40 @@ fun launchApp(ctx: Context, app: AppItem) {
 }
 
 class MainActivity : ComponentActivity() {
-    private lateinit var prefs: LauncherPrefs
+    lateinit var prefs: LauncherPrefs
+    lateinit var widgetHost: AppWidgetHost
+    lateinit var widgetMgr: AppWidgetManager
+    private var pendingId = -1
+    private var pendingInfo: AppWidgetProviderInfo? = null
 
     private val roleLauncher =
-        registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { }
+        registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { askStorage() }
+
+    private val storageLauncher =
+        registerForActivityResult(ActivityResultContracts.RequestPermission()) {
+            GlassBackdrop.load(this, prefs)
+        }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         WindowCompat.setDecorFitsSystemWindows(window, false)
         prefs = LauncherPrefs(this)
+        widgetHost = AppWidgetHost(applicationContext, HOST_ID)
+        widgetMgr = AppWidgetManager.getInstance(this)
+        GlassBackdrop.load(this, prefs)
         setContent { LauncherScreen(prefs) }
-        askToBeDefaultHome()
+        if (!askToBeDefaultHome()) askStorage()
         if (prefs.lockEnabled || prefs.aodEnabled) LockService.sync(this, prefs)
+    }
+
+    override fun onStart() {
+        super.onStart()
+        try { widgetHost.startListening() } catch (_: Exception) {}
+    }
+
+    override fun onStop() {
+        super.onStop()
+        try { widgetHost.stopListening() } catch (_: Exception) {}
     }
 
     override fun onResume() {
@@ -120,13 +144,76 @@ class MainActivity : ComponentActivity() {
         AppRepository.reload(this, prefs)
     }
 
-    private fun askToBeDefaultHome() {
-        if (prefs.askedDefault) return
+    private fun askToBeDefaultHome(): Boolean {
+        if (prefs.askedDefault) return false
         val rm = getSystemService(Context.ROLE_SERVICE) as RoleManager
         if (rm.isRoleAvailable(RoleManager.ROLE_HOME) && !rm.isRoleHeld(RoleManager.ROLE_HOME)) {
             prefs.askedDefault = true
             roleLauncher.launch(rm.createRequestRoleIntent(RoleManager.ROLE_HOME))
+            return true
         }
+        return false
+    }
+
+    private fun askStorage() {
+        if (Build.VERSION.SDK_INT >= 33 || prefs.askedStorage) return
+        if (checkSelfPermission(Manifest.permission.READ_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED) {
+            prefs.askedStorage = true
+            storageLauncher.launch(Manifest.permission.READ_EXTERNAL_STORAGE)
+        }
+    }
+
+    // ---------- widgets ----------
+
+    fun beginAddWidget(info: AppWidgetProviderInfo) {
+        val id = widgetHost.allocateAppWidgetId()
+        pendingId = id
+        pendingInfo = info
+        if (widgetMgr.bindAppWidgetIdIfAllowed(id, info.provider)) {
+            configureOrFinish(id, info)
+        } else {
+            val i = Intent(AppWidgetManager.ACTION_APPWIDGET_BIND)
+                .putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, id)
+                .putExtra(AppWidgetManager.EXTRA_APPWIDGET_PROVIDER, info.provider)
+            @Suppress("DEPRECATION")
+            startActivityForResult(i, REQ_BIND)
+        }
+    }
+
+    private fun configureOrFinish(id: Int, info: AppWidgetProviderInfo) {
+        if (info.configure != null) {
+            widgetHost.startAppWidgetConfigureActivityForResult(this, id, 0, REQ_CONFIG, null)
+        } else {
+            prefs.addWidget(id)
+        }
+    }
+
+    fun removeWidget(id: Int) {
+        try { widgetHost.deleteAppWidgetId(id) } catch (_: Exception) {}
+        prefs.removeWidget(id)
+    }
+
+    @Suppress("DEPRECATION")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        val id = pendingId
+        val info = pendingInfo
+        when (requestCode) {
+            REQ_BIND -> {
+                if (resultCode == Activity.RESULT_OK && info != null) configureOrFinish(id, info)
+                else if (id != -1) widgetHost.deleteAppWidgetId(id)
+            }
+            REQ_CONFIG -> {
+                if (resultCode == Activity.RESULT_OK && id != -1) prefs.addWidget(id)
+                else if (id != -1) widgetHost.deleteAppWidgetId(id)
+            }
+        }
+    }
+
+    companion object {
+        const val HOST_ID = 1024
+        const val REQ_BIND = 100
+        const val REQ_CONFIG = 101
     }
 }
 
@@ -136,15 +223,80 @@ fun DarkTheme(content: @Composable () -> Unit) {
 }
 
 @Composable
+fun DialogBlur(radius: Int = 40) {
+    val view = LocalView.current
+    SideEffect {
+        if (Build.VERSION.SDK_INT >= 31) {
+            val w = (view.parent as? DialogWindowProvider)?.window
+            if (w != null) {
+                w.addFlags(WindowManager.LayoutParams.FLAG_BLUR_BEHIND)
+                val a = w.attributes
+                a.blurBehindRadius = radius
+                w.attributes = a
+            }
+        }
+    }
+}
+
+/** Long-press + drag to move, tap to open, long-press without moving to open the menu. */
+@Composable
+fun Modifier.dragCell(
+    id: String,
+    drag: DragController,
+    onTap: () -> Unit,
+    onMenu: () -> Unit,
+    onDrop: (String, Offset) -> Unit
+): Modifier {
+    val tap by rememberUpdatedState(onTap)
+    val menu by rememberUpdatedState(onMenu)
+    val dropCb by rememberUpdatedState(onDrop)
+    DisposableEffect(id) { onDispose { drag.bounds.remove(id) } }
+    return this
+        .alpha(if (drag.dragId == id) 0.25f else 1f)
+        .onGloballyPositioned { drag.bounds[id] = it.boundsInRoot() }
+        .pointerInput(id) {
+            detectTapGestures(onLongPress = { }, onTap = { tap() })
+        }
+        .pointerInput(id) {
+            detectDragGesturesAfterLongPress(
+                onDragStart = { off ->
+                    val r = drag.bounds[id]
+                    drag.moved = 0f
+                    drag.pos = (r?.topLeft ?: Offset.Zero) + off
+                    drag.dragId = id
+                },
+                onDrag = { change, amount ->
+                    change.consume()
+                    drag.pos += amount
+                    drag.moved += amount.getDistance()
+                },
+                onDragEnd = {
+                    val moved = drag.moved
+                    val p = drag.pos
+                    drag.dragId = null
+                    if (moved < 24f) menu() else dropCb(id, p)
+                },
+                onDragCancel = { drag.dragId = null }
+            )
+        }
+}
+
+@Composable
 fun LauncherScreen(prefs: LauncherPrefs) {
     val ctx = LocalContext.current
+    val density = LocalDensity.current
     val apps = AppRepository.apps.value
+    val wallpaper = GlassBackdrop.wallpaper.value
     var showSettings by remember { mutableStateOf(false) }
     var showSearch by remember { mutableStateOf(false) }
     var openFolderId by remember { mutableStateOf<String?>(null) }
     var folderPickApp by remember { mutableStateOf<AppItem?>(null) }
     var renameTarget by remember { mutableStateOf<Folder?>(null) }
     var iconTarget by remember { mutableStateOf<AppItem?>(null) }
+    var menuApp by remember { mutableStateOf<Pair<AppItem, IconMode>?>(null) }
+    var menuFolder by remember { mutableStateOf<Folder?>(null) }
+    var rootW by remember { mutableFloatStateOf(1080f) }
+    val drag = remember { DragController() }
 
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         val t = iconTarget
@@ -160,140 +312,316 @@ fun LauncherScreen(prefs: LauncherPrefs) {
         changeIcon = { iconTarget = it; picker.launch("image/*") },
         resetIcon = { AppRepository.resetCustomIcon(ctx, it.key); AppRepository.reload(ctx, prefs) },
         addToFolder = { folderPickApp = it },
-        renameFolder = { renameTarget = it }
+        renameFolder = { renameTarget = it },
+        showMenu = { a, m -> menuApp = a to m },
+        showFolderMenu = { menuFolder = it }
     )
 
     val dockKeys = prefs.dock
     val dockApps = dockKeys.mapNotNull { k -> apps.find { it.key == k } }
     val folders = prefs.folders
     val inFolder = folders.flatMap { it.keys }.toSet()
+    val order = prefs.order
+    val rank = order.withIndex().associate { it.value to it.index }
     val items = buildList<HomeItem> {
         folders.forEach { f -> add(HomeItem.Fold(f, f.keys.mapNotNull { k -> apps.find { it.key == k } })) }
         apps.filter { it.key !in dockKeys && it.key !in inFolder }.forEach { add(HomeItem.App(it)) }
-    }
+    }.sortedBy { rank[it.id] ?: Int.MAX_VALUE }
+
     val pageSize = prefs.cols * 6
     val pages = items.chunked(pageSize).ifEmpty { listOf(emptyList()) }
-    val pagerState = rememberPagerState(pageCount = { pages.size + 1 })
+    val pagerState = rememberPagerState(initialPage = 1, pageCount = { pages.size + 2 })
 
-    Column(
+    val handleDrop: (String, Offset) -> Unit = drop@{ id, p ->
+        val isDock = id.startsWith("d:")
+        val key = id.substring(2)
+        val dockR = drag.dockRect
+        val inDockRect = dockR?.contains(p) == true
+        val target = drag.bounds.entries.firstOrNull { it.key != id && it.value.contains(p) }
+
+        if (isDock) {
+            if (target != null && target.key.startsWith("d:")) prefs.moveInDock(key, target.key.substring(2))
+            else if (!inDockRect) prefs.removeFromDock(key)
+            return@drop
+        }
+        if (inDockRect || target?.key?.startsWith("d:") == true) {
+            if (id.startsWith("a:")) prefs.addToDock(key)
+            return@drop
+        }
+        if (target == null) return@drop
+        val tid = target.key
+        val rect = target.value
+        val near = (p - rect.center).getDistance() < rect.width * 0.28f
+        val list = items.map { it.id }.toMutableList()
+        if (id.startsWith("a:") && near) {
+            if (tid.startsWith("a:")) {
+                val fid = prefs.createFolder("Folder", tid.substring(2))
+                prefs.addToFolder(fid, key)
+                list.remove(id)
+                val ti = list.indexOf(tid)
+                if (ti >= 0) list[ti] = "f:$fid"
+                prefs.setOrder(list)
+                return@drop
+            }
+            if (tid.startsWith("f:")) {
+                prefs.addToFolder(tid.substring(2), key)
+                return@drop
+            }
+        }
+        if (list.indexOf(id) >= 0 && list.indexOf(tid) >= 0) {
+            list.remove(id)
+            list.add(list.indexOf(tid) + (if (p.x > rect.center.x) 1 else 0), id)
+            prefs.setOrder(list)
+        }
+    }
+
+    // edge auto-scroll while dragging
+    val edge by remember {
+        derivedStateOf {
+            if (drag.dragId == null) 0
+            else if (drag.pos.x < 60f) -1
+            else if (drag.pos.x > rootW - 60f) 1
+            else 0
+        }
+    }
+    LaunchedEffect(edge) {
+        if (edge != 0) {
+            while (true) {
+                delay(700)
+                val t = pagerState.currentPage + edge
+                if (t in 1..pages.size) pagerState.animateScrollToPage(t)
+            }
+        }
+    }
+
+    Box(
         Modifier
             .fillMaxSize()
-            .statusBarsPadding()
-            .navigationBarsPadding()
-            .padding(horizontal = 12.dp)
+            .onSizeChanged { rootW = it.width.toFloat() }
     ) {
-        HorizontalPager(
-            state = pagerState,
-            modifier = Modifier
-                .weight(1f)
-                .fillMaxWidth()
-                .pointerInput(Unit) {
-                    detectTapGestures(onLongPress = { showSettings = true })
-                }
-        ) { p ->
-            if (p >= pages.size) {
-                AppLibrary(apps, prefs, actions)
-            } else {
-                Column(Modifier.fillMaxSize()) {
-                    pages[p].chunked(prefs.cols).forEach { rowItems ->
-                        Row(
-                            Modifier
-                                .fillMaxWidth()
-                                .padding(vertical = 10.dp)
-                        ) {
-                            rowItems.forEach { item ->
-                                when (item) {
-                                    is HomeItem.App -> AppIcon(
-                                        item.app, prefs, actions, IconMode.HOME, Modifier.weight(1f)
-                                    )
-                                    is HomeItem.Fold -> FolderIcon(
-                                        item.folder, item.apps, prefs, actions,
-                                        { openFolderId = item.folder.id },
-                                        Modifier.weight(1f)
-                                    )
+        if (wallpaper != null) {
+            Image(
+                bitmap = wallpaper,
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize()
+            )
+        }
+
+        Column(
+            Modifier
+                .fillMaxSize()
+                .statusBarsPadding()
+                .navigationBarsPadding()
+                .padding(horizontal = 12.dp)
+        ) {
+            HorizontalPager(
+                state = pagerState,
+                beyondViewportPageCount = pages.size + 2,
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .pointerInput(Unit) {
+                        detectTapGestures(onLongPress = { showSettings = true })
+                    }
+            ) { p ->
+                when {
+                    p == 0 -> WidgetsPage(prefs)
+                    p > pages.size -> AppLibrary(apps, prefs, actions)
+                    else -> Column(Modifier.fillMaxSize()) {
+                        pages[p - 1].chunked(prefs.cols).forEach { rowItems ->
+                            Row(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .padding(vertical = 10.dp)
+                            ) {
+                                rowItems.forEach { item ->
+                                    when (item) {
+                                        is HomeItem.App -> AppIcon(
+                                            item.app, prefs, actions, IconMode.HOME,
+                                            Modifier.weight(1f), drag, handleDrop
+                                        )
+                                        is HomeItem.Fold -> FolderIcon(
+                                            item.folder, item.apps, prefs, actions,
+                                            { openFolderId = item.folder.id },
+                                            Modifier.weight(1f), drag, handleDrop
+                                        )
+                                    }
                                 }
+                                repeat(prefs.cols - rowItems.size) { Box(Modifier.weight(1f)) }
                             }
-                            repeat(prefs.cols - rowItems.size) { Box(Modifier.weight(1f)) }
                         }
                     }
                 }
             }
-        }
 
-        // page dots
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .padding(bottom = 8.dp),
-            horizontalArrangement = Arrangement.Center
-        ) {
-            repeat(pages.size + 1) { i ->
-                Box(
-                    Modifier
-                        .padding(3.dp)
-                        .size(7.dp)
-                        .clip(CircleShape)
-                        .background(
-                            if (i == pagerState.currentPage) Color.White
-                            else Color.White.copy(alpha = 0.4f)
-                        )
-                )
+            // page dots
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = 8.dp),
+                horizontalArrangement = Arrangement.Center
+            ) {
+                repeat(pages.size + 2) { i ->
+                    Box(
+                        Modifier
+                            .padding(3.dp)
+                            .size(7.dp)
+                            .clip(CircleShape)
+                            .background(
+                                if (i == pagerState.currentPage) Color.White
+                                else Color.White.copy(alpha = 0.4f)
+                            )
+                    )
+                }
             }
-        }
 
-        // search pill
-        Box(
-            Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 40.dp)
-                .padding(bottom = 10.dp)
-                .clip(RoundedCornerShape(50))
-                .background(Color.White.copy(alpha = 0.22f))
-                .clickable { showSearch = true }
-                .padding(vertical = 9.dp),
-            contentAlignment = Alignment.Center
-        ) {
-            Text("Search", color = Color.White, fontSize = 14.sp)
-        }
+            // search pill
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 40.dp)
+                    .padding(bottom = 10.dp)
+                    .glass(RoundedCornerShape(50), prefs.glass, 0.18f)
+                    .clickable { showSearch = true }
+                    .padding(vertical = 9.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Text("Search", color = Color.White, fontSize = 14.sp)
+            }
 
-        // dock
-        if (dockApps.isNotEmpty()) {
+            // dock (always visible so apps can be dropped into it)
             Row(
                 Modifier
                     .fillMaxWidth()
                     .padding(bottom = 8.dp)
-                    .clip(RoundedCornerShape(30.dp))
-                    .background(Color.White.copy(alpha = 0.25f))
-                    .padding(14.dp),
-                horizontalArrangement = Arrangement.SpaceEvenly
+                    .onGloballyPositioned { drag.dockRect = it.boundsInRoot() }
+                    .glass(RoundedCornerShape(30.dp), prefs.glass, 0.18f)
+                    .padding(14.dp)
+                    .heightIn(min = prefs.iconSize.dp),
+                horizontalArrangement = Arrangement.SpaceEvenly,
+                verticalAlignment = Alignment.CenterVertically
             ) {
+                if (dockApps.isEmpty()) {
+                    Text("Drag apps here", color = Color.White.copy(alpha = 0.7f), fontSize = 12.sp)
+                }
                 dockApps.forEach { app ->
-                    AppIcon(app, prefs, actions, IconMode.DOCK)
+                    AppIcon(app, prefs, actions, IconMode.DOCK, Modifier, drag, handleDrop)
                 }
             }
         }
-    }
 
-    if (showSettings) SettingsDialog(prefs) { showSettings = false }
-    if (showSearch) SearchDialog(apps) { showSearch = false }
+        // floating icon while dragging
+        val did = drag.dragId
+        if (did != null) {
+            val appForDrag = items.filterIsInstance<HomeItem.App>().find { it.id == did }?.app
+                ?: dockApps.find { "d:${it.key}" == did }
+            val sizePx = with(density) { prefs.iconSize.dp.toPx() }
+            val dragIcon = appForDrag?.icon
+            if (dragIcon != null) {
+                Image(
+                    bitmap = dragIcon,
+                    contentDescription = null,
+                    modifier = Modifier
+                        .offset { IntOffset((drag.pos.x - sizePx / 2).toInt(), (drag.pos.y - sizePx / 2).toInt()) }
+                        .size((prefs.iconSize * 1.1f).dp)
+                        .clip(RoundedCornerShape(percent = prefs.radius))
+                        .alpha(0.92f)
+                )
+            }
+        }
 
-    openFolderId?.let { id ->
-        folders.find { it.id == id }?.let { f ->
-            AppsDialog(
-                f.name,
-                f.keys.mapNotNull { k -> apps.find { it.key == k } },
-                prefs, actions, IconMode.FOLDER
-            ) { openFolderId = null }
+        if (showSettings) SettingsDialog(prefs) { showSettings = false }
+        if (showSearch) SearchDialog(apps) { showSearch = false }
+
+        openFolderId?.let { id ->
+            folders.find { it.id == id }?.let { f ->
+                AppsDialog(
+                    f.name,
+                    f.keys.mapNotNull { k -> apps.find { it.key == k } },
+                    prefs, actions, IconMode.FOLDER
+                ) { openFolderId = null }
+            }
+        }
+        folderPickApp?.let { app -> FolderPickerDialog(app, prefs) { folderPickApp = null } }
+        renameTarget?.let { f ->
+            TextInputDialog(
+                "Rename folder", f.name, "Save",
+                onConfirm = { prefs.renameFolder(f.id, it); renameTarget = null },
+                onDismiss = { renameTarget = null }
+            )
+        }
+        menuApp?.let { (app, mode) ->
+            AppMenuDialog(app, mode, prefs, actions) { menuApp = null }
+        }
+        menuFolder?.let { f ->
+            AlertDialog(
+                onDismissRequest = { menuFolder = null },
+                confirmButton = {},
+                title = { Text(f.name) },
+                text = {
+                    Column {
+                        MenuItem("Rename") { menuFolder = null; renameTarget = f }
+                        MenuItem("Delete folder") { menuFolder = null; prefs.deleteFolder(f.id) }
+                    }
+                }
+            )
         }
     }
-    folderPickApp?.let { app -> FolderPickerDialog(app, prefs) { folderPickApp = null } }
-    renameTarget?.let { f ->
-        TextInputDialog(
-            "Rename folder", f.name, "Save",
-            onConfirm = { prefs.renameFolder(f.id, it); renameTarget = null },
-            onDismiss = { renameTarget = null }
-        )
+}
+
+@Composable
+fun MenuItem(label: String, onClick: () -> Unit) {
+    TextButton(onClick = onClick, modifier = Modifier.fillMaxWidth()) {
+        Text(label, modifier = Modifier.fillMaxWidth())
     }
+}
+
+@Composable
+fun AppMenuDialog(
+    app: AppItem,
+    mode: IconMode,
+    prefs: LauncherPrefs,
+    actions: HomeActions,
+    onDismiss: () -> Unit
+) {
+    val ctx = LocalContext.current
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        confirmButton = {},
+        title = { Text(app.label) },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                when (mode) {
+                    IconMode.DOCK -> MenuItem("Remove from dock") { prefs.removeFromDock(app.key); onDismiss() }
+                    IconMode.HOME -> {
+                        if (prefs.dock.size < 4) MenuItem("Add to dock") { prefs.addToDock(app.key); onDismiss() }
+                        MenuItem("Add to folder") { onDismiss(); actions.addToFolder(app) }
+                    }
+                    IconMode.FOLDER -> MenuItem("Remove from folder") { prefs.removeFromFolder(app.key); onDismiss() }
+                }
+                MenuItem("Change icon") { onDismiss(); actions.changeIcon(app) }
+                MenuItem("Reset icon") { onDismiss(); actions.resetIcon(app) }
+                MenuItem("App info") {
+                    onDismiss()
+                    ctx.startActivity(
+                        Intent(
+                            Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                            Uri.parse("package:${app.pkg}")
+                        ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    )
+                }
+                MenuItem("Uninstall") {
+                    onDismiss()
+                    ctx.startActivity(
+                        Intent(Intent.ACTION_DELETE, Uri.parse("package:${app.pkg}"))
+                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    )
+                }
+                MenuItem("Launcher settings") { onDismiss(); actions.openSettings() }
+            }
+        }
+    )
 }
 
 @OptIn(ExperimentalFoundationApi::class)
@@ -304,18 +632,21 @@ fun AppIcon(
     actions: HomeActions,
     mode: IconMode,
     modifier: Modifier = Modifier,
+    drag: DragController? = null,
+    onDrop: (String, Offset) -> Unit = { _, _ -> },
     onLaunched: () -> Unit = {}
 ) {
     val ctx = LocalContext.current
-    var menu by remember { mutableStateOf(false) }
-
-    Column(
+    val id = (if (mode == IconMode.DOCK) "d:" else "a:") + app.key
+    val cellMod = if (drag != null) {
+        modifier.dragCell(id, drag, { launchApp(ctx, app); onLaunched() }, { actions.showMenu(app, mode) }, onDrop)
+    } else {
         modifier.combinedClickable(
             onClick = { launchApp(ctx, app); onLaunched() },
-            onLongClick = { menu = true }
-        ),
-        horizontalAlignment = Alignment.CenterHorizontally
-    ) {
+            onLongClick = { actions.showMenu(app, mode) }
+        )
+    }
+    Column(cellMod, horizontalAlignment = Alignment.CenterHorizontally) {
         Image(
             bitmap = app.icon,
             contentDescription = app.label,
@@ -334,66 +665,9 @@ fun AppIcon(
                 modifier = Modifier.padding(top = 4.dp)
             )
         }
-        DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-            when (mode) {
-                IconMode.DOCK -> DropdownMenuItem(
-                    text = { Text("Remove from dock") },
-                    onClick = { prefs.removeFromDock(app.key); menu = false }
-                )
-                IconMode.HOME -> {
-                    if (prefs.dock.size < 4) DropdownMenuItem(
-                        text = { Text("Add to dock") },
-                        onClick = { prefs.addToDock(app.key); menu = false }
-                    )
-                    DropdownMenuItem(
-                        text = { Text("Add to folder") },
-                        onClick = { menu = false; actions.addToFolder(app) }
-                    )
-                }
-                IconMode.FOLDER -> DropdownMenuItem(
-                    text = { Text("Remove from folder") },
-                    onClick = { prefs.removeFromFolder(app.key); menu = false }
-                )
-            }
-            DropdownMenuItem(
-                text = { Text("Change icon") },
-                onClick = { menu = false; actions.changeIcon(app) }
-            )
-            DropdownMenuItem(
-                text = { Text("Reset icon") },
-                onClick = { menu = false; actions.resetIcon(app) }
-            )
-            DropdownMenuItem(
-                text = { Text("App info") },
-                onClick = {
-                    menu = false
-                    ctx.startActivity(
-                        Intent(
-                            Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-                            Uri.parse("package:${app.pkg}")
-                        ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                    )
-                }
-            )
-            DropdownMenuItem(
-                text = { Text("Uninstall") },
-                onClick = {
-                    menu = false
-                    ctx.startActivity(
-                        Intent(Intent.ACTION_DELETE, Uri.parse("package:${app.pkg}"))
-                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                    )
-                }
-            )
-            DropdownMenuItem(
-                text = { Text("Launcher settings") },
-                onClick = { menu = false; actions.openSettings() }
-            )
-        }
     }
 }
 
-@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun FolderIcon(
     folder: Folder,
@@ -401,19 +675,19 @@ fun FolderIcon(
     prefs: LauncherPrefs,
     actions: HomeActions,
     onOpen: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    drag: DragController,
+    onDrop: (String, Offset) -> Unit
 ) {
-    var menu by remember { mutableStateOf(false) }
     val mini = (prefs.iconSize / 2.6f).dp
     Column(
-        modifier.combinedClickable(onClick = onOpen, onLongClick = { menu = true }),
+        modifier.dragCell("f:${folder.id}", drag, onOpen, { actions.showFolderMenu(folder) }, onDrop),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Box(
             Modifier
                 .size(prefs.iconSize.dp)
-                .clip(RoundedCornerShape(percent = prefs.radius))
-                .background(Color.White.copy(alpha = 0.3f))
+                .glass(RoundedCornerShape(percent = prefs.radius), prefs.glass, 0.22f)
                 .padding(4.dp)
         ) {
             Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.SpaceEvenly) {
@@ -423,7 +697,9 @@ fun FolderIcon(
                             Image(
                                 bitmap = it.icon,
                                 contentDescription = null,
-                                modifier = Modifier.size(mini).clip(RoundedCornerShape(6.dp))
+                                modifier = Modifier
+                                    .size(mini)
+                                    .clip(RoundedCornerShape(6.dp))
                             )
                         }
                     }
@@ -439,16 +715,6 @@ fun FolderIcon(
                 overflow = TextOverflow.Ellipsis,
                 textAlign = TextAlign.Center,
                 modifier = Modifier.padding(top = 4.dp)
-            )
-        }
-        DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-            DropdownMenuItem(
-                text = { Text("Rename") },
-                onClick = { menu = false; actions.renameFolder(folder) }
-            )
-            DropdownMenuItem(
-                text = { Text("Delete folder") },
-                onClick = { menu = false; prefs.deleteFolder(folder.id) }
             )
         }
     }
@@ -467,11 +733,12 @@ fun AppsDialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false)
     ) {
+        DialogBlur()
         DarkTheme {
             Surface(
                 modifier = Modifier.fillMaxWidth(0.92f),
                 shape = RoundedCornerShape(28.dp),
-                color = Color(0xEE202020)
+                color = Color(0xCC202020)
             ) {
                 Column(Modifier.padding(16.dp)) {
                     Text(
@@ -493,7 +760,10 @@ fun AppsDialog(
                                     .padding(vertical = 8.dp)
                             ) {
                                 row.forEach { a ->
-                                    AppIcon(a, prefs, actions, mode, Modifier.weight(1f), onLaunched = onDismiss)
+                                    AppIcon(
+                                        a, prefs, actions, mode, Modifier.weight(1f),
+                                        onLaunched = onDismiss
+                                    )
                                 }
                                 repeat(4 - row.size) { Box(Modifier.weight(1f)) }
                             }
@@ -538,8 +808,7 @@ fun AppLibrary(apps: List<AppItem>, prefs: LauncherPrefs, actions: HomeActions) 
                             Modifier
                                 .fillMaxWidth()
                                 .aspectRatio(1f)
-                                .clip(RoundedCornerShape(26.dp))
-                                .background(Color.White.copy(alpha = 0.25f))
+                                .glass(RoundedCornerShape(26.dp), prefs.glass, 0.18f)
                                 .padding(10.dp)
                         ) {
                             Column(
@@ -600,8 +869,9 @@ fun SearchDialog(apps: List<AppItem>, onDismiss: () -> Unit) {
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false)
     ) {
+        DialogBlur(60)
         DarkTheme {
-            Surface(Modifier.fillMaxSize(), color = Color(0xF2101010)) {
+            Surface(Modifier.fillMaxSize(), color = Color(0xCC101010)) {
                 Column(
                     Modifier
                         .padding(16.dp)
@@ -701,13 +971,22 @@ fun TextInputDialog(
 }
 
 @Composable
-fun SliderRow(label: String, value: Int, min: Int, max: Int, steps: Int = 0, onChange: (Int) -> Unit) {
+fun SliderRow(
+    label: String,
+    value: Int,
+    min: Int,
+    max: Int,
+    steps: Int = 0,
+    onFinished: (() -> Unit)? = null,
+    onChange: (Int) -> Unit
+) {
     Text("$label: $value", modifier = Modifier.padding(top = 8.dp))
     Slider(
         value = value.toFloat(),
         onValueChange = { onChange(it.toInt()) },
         valueRange = min.toFloat()..max.toFloat(),
-        steps = steps
+        steps = steps,
+        onValueChangeFinished = onFinished
     )
 }
 
@@ -735,6 +1014,12 @@ fun SettingsDialog(prefs: LauncherPrefs, onDismiss: () -> Unit) {
     val packs = remember { AppRepository.iconPacks(ctx) }
     var packMenu by remember { mutableStateOf(false) }
     val currentPack = packs.find { it.pkg == prefs.iconPack }?.label ?: "System default"
+    val wallPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        if (uri != null) {
+            GlassBackdrop.saveWallpaper(ctx, uri)
+            GlassBackdrop.load(ctx, prefs)
+        }
+    }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -747,15 +1032,26 @@ fun SettingsDialog(prefs: LauncherPrefs, onDismiss: () -> Unit) {
                 SliderRow("Columns", prefs.cols, 3, 6, steps = 2) { prefs.cols = it }
                 SliderRow("Icon roundness %", prefs.radius, 0, 50) { prefs.radius = it }
                 SwitchRow("Show labels", prefs.labels) { prefs.labels = it }
-                OutlinedButton(
-                    onClick = {
-                        ctx.startActivity(
-                            Intent.createChooser(Intent(Intent.ACTION_SET_WALLPAPER), "Wallpaper")
-                                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                        )
-                    },
-                    modifier = Modifier.padding(top = 8.dp)
-                ) { Text("Change wallpaper") }
+
+                SectionTitle("Wallpaper & glass")
+                SwitchRow("Glass blur effect", prefs.glass) { prefs.glass = it }
+                SliderRow(
+                    "Blur strength", prefs.glassBlur, 2, 16,
+                    onFinished = { GlassBackdrop.load(ctx, prefs) }
+                ) { prefs.glassBlur = it }
+                OutlinedButton(onClick = { wallPicker.launch("image/*") }) {
+                    Text("Pick wallpaper (best blur)")
+                }
+                OutlinedButton(onClick = {
+                    GlassBackdrop.clearWallpaper(ctx)
+                    GlassBackdrop.load(ctx, prefs)
+                }) { Text("Use system wallpaper") }
+                OutlinedButton(onClick = {
+                    ctx.startActivity(
+                        Intent.createChooser(Intent(Intent.ACTION_SET_WALLPAPER), "Wallpaper")
+                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    )
+                }) { Text("Open system wallpaper picker") }
 
                 SectionTitle("Icons")
                 Box {
@@ -782,7 +1078,7 @@ fun SettingsDialog(prefs: LauncherPrefs, onDismiss: () -> Unit) {
                 if (packs.isEmpty()) {
                     Text(
                         "No icon pack installed. Install one from Play Store, then pick it here. " +
-                            "Long-press any app > Change icon to set a custom image.",
+                            "Long-press an app, then Change icon, to use your own image.",
                         fontSize = 12.sp,
                         modifier = Modifier.padding(top = 6.dp)
                     )
