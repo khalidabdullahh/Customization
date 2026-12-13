@@ -46,6 +46,7 @@ import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
@@ -328,7 +329,9 @@ fun LauncherScreen(prefs: LauncherPrefs) {
         apps.filter { it.key !in dockKeys && it.key !in inFolder }.forEach { add(HomeItem.App(it)) }
     }.sortedBy { rank[it.id] ?: Int.MAX_VALUE }
 
-    val pageSize = prefs.cols * 6
+    val screenH = LocalConfiguration.current.screenHeightDp
+    val rows = ((screenH - 300) / (prefs.iconSize + 28)).coerceIn(4, 7)
+    val pageSize = prefs.cols * rows
     val pages = items.chunked(pageSize).ifEmpty { listOf(emptyList()) }
     val pagerState = rememberPagerState(initialPage = 1, pageCount = { pages.size + 2 })
 
@@ -397,7 +400,11 @@ fun LauncherScreen(prefs: LauncherPrefs) {
     Box(
         Modifier
             .fillMaxSize()
-            .onSizeChanged { rootW = it.width.toFloat() }
+            .onSizeChanged {
+                rootW = it.width.toFloat()
+                GlassBackdrop.rootW = it.width.toFloat()
+                GlassBackdrop.rootH = it.height.toFloat()
+            }
     ) {
         if (wallpaper != null) {
             Image(
@@ -428,12 +435,18 @@ fun LauncherScreen(prefs: LauncherPrefs) {
                 when {
                     p == 0 -> WidgetsPage(prefs)
                     p > pages.size -> AppLibrary(apps, prefs, actions)
-                    else -> Column(Modifier.fillMaxSize()) {
-                        pages[p - 1].chunked(prefs.cols).forEach { rowItems ->
+                    else -> Column(
+                        Modifier
+                            .fillMaxSize()
+                            .padding(top = 8.dp),
+                        verticalArrangement = Arrangement.SpaceEvenly
+                    ) {
+                        repeat(rows) { r ->
+                            val rowItems = pages[p - 1].drop(r * prefs.cols).take(prefs.cols)
                             Row(
                                 Modifier
                                     .fillMaxWidth()
-                                    .padding(vertical = 10.dp)
+                                    .height((prefs.iconSize + 28).dp)
                             ) {
                                 rowItems.forEach { item ->
                                     when (item) {
@@ -480,14 +493,14 @@ fun LauncherScreen(prefs: LauncherPrefs) {
             Box(
                 Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 40.dp)
+                    .padding(horizontal = 80.dp)
                     .padding(bottom = 10.dp)
-                    .glass(RoundedCornerShape(50), prefs.glass, 0.18f)
+                    .glass(RoundedCornerShape(50), prefs.glass, 0.12f)
                     .clickable { showSearch = true }
                     .padding(vertical = 9.dp),
                 contentAlignment = Alignment.Center
             ) {
-                Text("Search", color = Color.White, fontSize = 14.sp)
+                Text("Search", color = Color.White, fontSize = 14.sp, style = LabelShadow)
             }
 
             // dock (always visible so apps can be dropped into it)
@@ -496,7 +509,7 @@ fun LauncherScreen(prefs: LauncherPrefs) {
                     .fillMaxWidth()
                     .padding(bottom = 8.dp)
                     .onGloballyPositioned { drag.dockRect = it.boundsInRoot() }
-                    .glass(RoundedCornerShape(30.dp), prefs.glass, 0.18f)
+                    .glass(RoundedCornerShape(30.dp), prefs.glass, 0.14f)
                     .padding(14.dp)
                     .heightIn(min = prefs.iconSize.dp),
                 horizontalArrangement = Arrangement.SpaceEvenly,
@@ -662,6 +675,7 @@ fun AppIcon(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 textAlign = TextAlign.Center,
+                style = LabelShadow,
                 modifier = Modifier.padding(top = 4.dp)
             )
         }
@@ -714,6 +728,7 @@ fun FolderIcon(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 textAlign = TextAlign.Center,
+                style = LabelShadow,
                 modifier = Modifier.padding(top = 4.dp)
             )
         }
@@ -791,6 +806,7 @@ fun AppLibrary(apps: List<AppItem>, prefs: LauncherPrefs, actions: HomeActions) 
         Text(
             "App Library",
             color = Color.White,
+            style = LabelShadow,
             fontSize = 24.sp,
             fontWeight = FontWeight.Bold,
             modifier = Modifier.padding(horizontal = 6.dp, vertical = 10.dp)
@@ -837,6 +853,7 @@ fun AppLibrary(apps: List<AppItem>, prefs: LauncherPrefs, actions: HomeActions) 
                         Text(
                             "$name (${list.size})",
                             color = Color.White,
+                            style = LabelShadow,
                             fontSize = 12.sp,
                             modifier = Modifier
                                 .padding(top = 6.dp, start = 4.dp)

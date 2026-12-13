@@ -52,6 +52,7 @@ fun WidgetsPage(prefs: LauncherPrefs) {
             Text(
                 "Today",
                 color = Color.White,
+                style = LabelShadow,
                 fontSize = 24.sp,
                 fontWeight = FontWeight.Bold,
                 modifier = Modifier.weight(1f)

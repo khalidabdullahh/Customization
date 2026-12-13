@@ -25,7 +25,9 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -164,6 +166,8 @@ object GlassBackdrop {
     }
 }
 
+val LabelShadow = TextStyle(shadow = Shadow(Color.Black.copy(alpha = 0.5f), Offset(0f, 2f), 6f))
+
 /** iOS "liquid glass"-style surface: blurred wallpaper + tint + top highlight + bright rim. */
 @Composable
 fun Modifier.glass(shape: Shape, enabled: Boolean = true, tint: Float = 0.16f): Modifier {
@@ -185,8 +189,8 @@ fun Modifier.glass(shape: Shape, enabled: Boolean = true, tint: Float = 0.16f): 
             drawRect(Color.White.copy(alpha = tint))
             drawRect(
                 Brush.verticalGradient(
-                    listOf(Color.White.copy(alpha = 0.24f), Color.Transparent),
-                    endY = size.height * 0.5f
+                    listOf(Color.White.copy(alpha = 0.10f), Color.Transparent),
+                    endY = size.height * 0.6f
                 )
             )
         }
