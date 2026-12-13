@@ -1,44 +1,128 @@
 package com.customization.launcher
 
 import android.content.Context
+import android.content.SharedPreferences
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import org.json.JSONArray
+import org.json.JSONObject
+import java.util.UUID
+import kotlin.reflect.KProperty
+
+class PrefInt(private val sp: SharedPreferences, private val key: String, def: Int) {
+    private var state by mutableIntStateOf(sp.getInt(key, def))
+    operator fun getValue(thisRef: Any?, p: KProperty<*>): Int = state
+    operator fun setValue(thisRef: Any?, p: KProperty<*>, v: Int) {
+        state = v
+        sp.edit().putInt(key, v).apply()
+    }
+}
+
+class PrefBool(private val sp: SharedPreferences, private val key: String, def: Boolean) {
+    private var state by mutableStateOf(sp.getBoolean(key, def))
+    operator fun getValue(thisRef: Any?, p: KProperty<*>): Boolean = state
+    operator fun setValue(thisRef: Any?, p: KProperty<*>, v: Boolean) {
+        state = v
+        sp.edit().putBoolean(key, v).apply()
+    }
+}
+
+class PrefStr(private val sp: SharedPreferences, private val key: String, def: String) {
+    private var state by mutableStateOf(sp.getString(key, def) ?: def)
+    operator fun getValue(thisRef: Any?, p: KProperty<*>): String = state
+    operator fun setValue(thisRef: Any?, p: KProperty<*>, v: String) {
+        state = v
+        sp.edit().putString(key, v).apply()
+    }
+}
+
+data class Folder(val id: String, val name: String, val keys: List<String>)
 
 class LauncherPrefs(ctx: Context) {
     private val sp = ctx.getSharedPreferences("launcher", Context.MODE_PRIVATE)
 
-    private var _iconSize by mutableIntStateOf(sp.getInt("iconSize", 58))
-    private var _cols by mutableIntStateOf(sp.getInt("cols", 4))
-    private var _radius by mutableIntStateOf(sp.getInt("radius", 24))
-    private var _labels by mutableStateOf(sp.getBoolean("labels", true))
-    private var _dock by mutableStateOf(
-        (sp.getString("dock", "") ?: "").split(";").filter { it.isNotBlank() }
-    )
+    // Home screen
+    var iconSize by PrefInt(sp, "iconSize", 58)
+    var cols by PrefInt(sp, "cols", 4)
+    var radius by PrefInt(sp, "radius", 24)
+    var labels by PrefBool(sp, "labels", true)
+    var iconPack by PrefStr(sp, "iconPack", "")
+    var askedDefault by PrefBool(sp, "askedDefault", false)
 
-    var iconSize: Int
-        get() = _iconSize
-        set(v) { _iconSize = v; sp.edit().putInt("iconSize", v).apply() }
+    // Lock screen + AOD
+    var lockEnabled by PrefBool(sp, "lockEnabled", false)
+    var aodEnabled by PrefBool(sp, "aodEnabled", false)
+    var aodSeconds by PrefInt(sp, "aodSeconds", 15)
+    var clockSize by PrefInt(sp, "clockSize", 96)
+    var clockBold by PrefBool(sp, "clockBold", true)
+    var clock24h by PrefBool(sp, "clock24h", false)
+    var clockColor by PrefInt(sp, "clockColor", -1)
 
-    var cols: Int
-        get() = _cols
-        set(v) { _cols = v; sp.edit().putInt("cols", v).apply() }
+    // Dock
+    private var dockRaw by PrefStr(sp, "dock", "")
+    val dock: List<String> get() = dockRaw.split(";").filter { it.isNotBlank() }
 
-    /** Corner radius in percent (0 = square, 50 = circle). ~22-24 = iOS look */
-    var radius: Int
-        get() = _radius
-        set(v) { _radius = v; sp.edit().putInt("radius", v).apply() }
+    fun addToDock(key: String) {
+        if (dock.size >= 4 || key in dock) return
+        removeFromFolder(key)
+        dockRaw = (dock + key).joinToString(";")
+    }
 
-    var labels: Boolean
-        get() = _labels
-        set(v) { _labels = v; sp.edit().putBoolean("labels", v).apply() }
+    fun removeFromDock(key: String) {
+        dockRaw = (dock - key).joinToString(";")
+    }
 
-    var dock: List<String>
-        get() = _dock
-        set(v) { _dock = v; sp.edit().putString("dock", v.joinToString(";")).apply() }
+    // Folders
+    private var foldersRaw by PrefStr(sp, "folders", "[]")
+    val folders: List<Folder> get() = parseFolders(foldersRaw)
 
-    var askedDefault: Boolean
-        get() = sp.getBoolean("askedDefault", false)
-        set(v) { sp.edit().putBoolean("askedDefault", v).apply() }
+    private fun saveFolders(list: List<Folder>) {
+        foldersRaw = foldersToJson(list.filter { it.keys.isNotEmpty() })
+    }
+
+    fun createFolder(name: String, key: String) {
+        removeFromFolder(key)
+        saveFolders(folders + Folder(UUID.randomUUID().toString(), name, listOf(key)))
+    }
+
+    fun addToFolder(id: String, key: String) {
+        removeFromFolder(key)
+        saveFolders(folders.map { if (it.id == id) it.copy(keys = it.keys + key) else it })
+    }
+
+    fun removeFromFolder(key: String) {
+        if (folders.none { key in it.keys }) return
+        saveFolders(folders.map { it.copy(keys = it.keys - key) })
+    }
+
+    fun renameFolder(id: String, name: String) {
+        saveFolders(folders.map { if (it.id == id) it.copy(name = name) else it })
+    }
+
+    fun deleteFolder(id: String) {
+        saveFolders(folders.filter { it.id != id })
+    }
+
+    private fun parseFolders(s: String): List<Folder> = try {
+        val a = JSONArray(s)
+        (0 until a.length()).map { i ->
+            val o = a.getJSONObject(i)
+            val k = o.getJSONArray("keys")
+            Folder(o.getString("id"), o.getString("name"), (0 until k.length()).map { k.getString(it) })
+        }
+    } catch (e: Exception) {
+        emptyList()
+    }
+
+    private fun foldersToJson(list: List<Folder>): String {
+        val arr = JSONArray()
+        list.forEach { f ->
+            val keys = JSONArray()
+            f.keys.forEach { keys.put(it) }
+            arr.put(JSONObject().put("id", f.id).put("name", f.name).put("keys", keys))
+        }
+        return arr.toString()
+    }
 }

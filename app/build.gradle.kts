@@ -11,25 +11,27 @@ android {
         applicationId = "com.customization.launcher"
         minSdk = 29
         targetSdk = 34
-        versionCode = 1
-        versionName = "0.1"
+        versionCode = 2
+        versionName = "0.2"
     }
 
-    // Fixed keystore so every CI build has the same signature (updates install over old versions)
+    // Private keystore comes from GitHub Secrets (see workflow); otherwise fall back to the debug key
+    val useSecret = System.getenv("USE_SECRET_KEYSTORE") == "true"
     signingConfigs {
-        create("shared") {
-            storeFile = file("../keystore/launcher.jks")
-            storePassword = "launcher123"
-            keyAlias = "launcher"
-            keyPassword = "launcher123"
+        if (useSecret) {
+            create("release") {
+                storeFile = file(System.getenv("KEYSTORE_FILE"))
+                storePassword = System.getenv("KEYSTORE_PASSWORD")
+                keyAlias = System.getenv("KEY_ALIAS")
+                keyPassword = System.getenv("KEY_PASSWORD")
+            }
         }
     }
 
     buildTypes {
-        debug { signingConfig = signingConfigs.getByName("shared") }
         release {
             isMinifyEnabled = false
-            signingConfig = signingConfigs.getByName("shared")
+            signingConfig = if (useSecret) signingConfigs.getByName("release") else signingConfigs.getByName("debug")
         }
     }
 
