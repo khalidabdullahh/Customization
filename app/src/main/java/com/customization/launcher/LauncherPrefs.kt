@@ -45,6 +45,8 @@ class LauncherPrefs(ctx: Context) {
 
     // Home screen
     var minimalHome by PrefBool(sp, "minimalHome", true)
+    var theme by PrefInt(sp, "theme", 0)
+    var photoWallpaper by PrefBool(sp, "photoWallpaper", false)
     var favourites by PrefStr(sp, "favourites", "")
     var iconSize by PrefInt(sp, "iconSize", 58)
     var cols by PrefInt(sp, "cols", 4)

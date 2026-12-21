@@ -11,8 +11,8 @@ android {
         applicationId = "com.customization.launcher"
         minSdk = 29
         targetSdk = 34
-        versionCode = 6
-        versionName = "0.6"
+        versionCode = 7
+        versionName = "0.7"
     }
 
     // Private keystore comes from GitHub Secrets (see workflow); otherwise fall back to the debug key

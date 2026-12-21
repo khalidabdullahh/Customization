@@ -1,6 +1,9 @@
 package com.customization.launcher
 
+import android.app.Activity
 import androidx.activity.compose.BackHandler
+import androidx.compose.ui.platform.LocalView
+import androidx.core.view.WindowCompat
 import androidx.compose.foundation.*
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -50,19 +53,31 @@ fun MinimalHome(prefs: LauncherPrefs) {
         prefs.favourites = next.joinToString(";")
     }
 
-    Box(Modifier.fillMaxSize().background(Color.Black)) {
-        GlassBackdrop.wallpaper.value?.let {
-            Image(it, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+    val theme = MinimalThemes.getOrElse(prefs.theme) { MinimalThemes[0] }
+    val photo = if (prefs.photoWallpaper) GlassBackdrop.wallpaper.value else null
+    val textColor = if (photo != null) Color.White else theme.text
+    val view = LocalView.current
+    SideEffect {
+        (view.context as? Activity)?.window?.let {
+            val bars = WindowCompat.getInsetsController(it, view)
+            bars.isAppearanceLightStatusBars = theme.light && photo == null
+            bars.isAppearanceLightNavigationBars = theme.light && photo == null
         }
-        Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.35f)))
+    }
+
+    Box(Modifier.fillMaxSize()) {
+        if (photo != null) {
+            Image(photo, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+            Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.35f)))
+        } else ThemeWallpaper(theme)
         Column(
             Modifier.fillMaxSize().systemBarsPadding()
                 .pointerInput(Unit) { detectTapGestures(onLongPress = { settings = true }) }
                 .padding(start = 32.dp, end = 48.dp, top = 40.dp, bottom = 16.dp)
         ) {
             if (!all) {
-                Text(SimpleDateFormat("h:mm", Locale.getDefault()).format(now), color = Color.White, fontSize = 64.sp, fontWeight = FontWeight.Light)
-                Text(SimpleDateFormat("EEEE, d MMMM", Locale.getDefault()).format(now), color = Color.White.copy(alpha = 0.8f), fontSize = 16.sp)
+                Text(SimpleDateFormat("h:mm", Locale.getDefault()).format(now), color = textColor, fontSize = 64.sp, fontWeight = FontWeight.Light)
+                Text(SimpleDateFormat("EEEE, d MMMM", Locale.getDefault()).format(now), color = if (photo != null) Color.White else theme.accent, fontSize = 16.sp)
                 Spacer(Modifier.weight(1f))
             }
             LazyColumn(state = list, modifier = if (all) Modifier.weight(1f) else Modifier) {
@@ -75,8 +90,8 @@ fun MinimalHome(prefs: LauncherPrefs) {
                     ) {
                         Image(app.icon, null, Modifier.size(40.dp))
                         Spacer(Modifier.width(20.dp))
-                        Text(app.label, color = Color.White, fontSize = 20.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        if (all && favs.any { it.key == app.key }) Text("  ★", color = Color.White)
+                        Text(app.label, color = textColor, fontSize = 20.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        if (all && favs.any { it.key == app.key }) Text("  ★", color = textColor)
                     }
                 }
             }
@@ -103,7 +118,7 @@ fun MinimalHome(prefs: LauncherPrefs) {
         ) {
             letters.forEach {
                 Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
-                    Text(it.toString(), color = Color.White, fontSize = 11.sp)
+                    Text(it.toString(), color = textColor, fontSize = 11.sp)
                 }
             }
         }

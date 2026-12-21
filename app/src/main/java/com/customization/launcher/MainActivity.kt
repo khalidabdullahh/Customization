@@ -1085,6 +1085,14 @@ fun SettingsDialog(prefs: LauncherPrefs, onDismiss: () -> Unit) {
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
                 SwitchRow("Minimal home", prefs.minimalHome) { prefs.minimalHome = it }
+                SectionTitle("Theme")
+                MinimalThemes.forEachIndexed { i, t ->
+                    SwitchRow(t.name, prefs.theme == i && !prefs.photoWallpaper) {
+                        prefs.theme = i
+                        prefs.photoWallpaper = false
+                    }
+                }
+                SwitchRow("My photo wallpaper", prefs.photoWallpaper) { prefs.photoWallpaper = it }
                 SectionTitle("Home screen")
                 SliderRow("Icon size", prefs.iconSize, 40, 80) { prefs.iconSize = it }
                 SliderRow("Columns", prefs.cols, 3, 6, steps = 2) { prefs.cols = it }
