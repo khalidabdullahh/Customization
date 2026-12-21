@@ -78,7 +78,7 @@ fun MinimalHome(prefs: LauncherPrefs) {
             if (!all) {
                 Text(SimpleDateFormat("h:mm", Locale.getDefault()).format(now), color = textColor, fontSize = 64.sp, fontWeight = FontWeight.Light)
                 Text(SimpleDateFormat("EEEE, d MMMM", Locale.getDefault()).format(now), color = if (photo != null) Color.White else theme.accent, fontSize = 16.sp)
-                Spacer(Modifier.weight(1f))
+                if (photo == null && theme.scene > 0) Spacer(Modifier.height(24.dp)) else Spacer(Modifier.weight(1f))
             }
             LazyColumn(state = list, modifier = if (all) Modifier.weight(1f) else Modifier) {
                 items(if (all) apps else favs, key = { it.key }) { app ->
