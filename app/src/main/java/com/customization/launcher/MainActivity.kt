@@ -138,7 +138,7 @@ class MainActivity : ComponentActivity() {
         widgetHost = AppWidgetHost(applicationContext, HOST_ID)
         widgetMgr = AppWidgetManager.getInstance(this)
         GlassBackdrop.load(this, prefs)
-        setContent { AppTheme { LauncherScreen(prefs) } }
+        setContent { AppTheme { if (prefs.minimalHome) MinimalHome(prefs) else LauncherScreen(prefs) } }
         if (!askToBeDefaultHome()) askStorage()
         if (prefs.lockEnabled || prefs.aodEnabled) LockService.sync(this, prefs)
     }
@@ -1084,6 +1084,7 @@ fun SettingsDialog(prefs: LauncherPrefs, onDismiss: () -> Unit) {
         title = { Text("Settings") },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
+                SwitchRow("Minimal home", prefs.minimalHome) { prefs.minimalHome = it }
                 SectionTitle("Home screen")
                 SliderRow("Icon size", prefs.iconSize, 40, 80) { prefs.iconSize = it }
                 SliderRow("Columns", prefs.cols, 3, 6, steps = 2) { prefs.cols = it }

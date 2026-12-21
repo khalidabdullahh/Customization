@@ -44,6 +44,8 @@ class LauncherPrefs(ctx: Context) {
     private val sp = ctx.getSharedPreferences("launcher", Context.MODE_PRIVATE)
 
     // Home screen
+    var minimalHome by PrefBool(sp, "minimalHome", true)
+    var favourites by PrefStr(sp, "favourites", "")
     var iconSize by PrefInt(sp, "iconSize", 58)
     var cols by PrefInt(sp, "cols", 4)
     var radius by PrefInt(sp, "radius", 24)
